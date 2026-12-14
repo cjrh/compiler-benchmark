@@ -31,6 +31,10 @@ register_language(LangSupport(
         define=lambda fname, typ, expr, t: (
             f"template<typename T> T {fname}(T x) {{ return {expr}; }}\n" if t
             else f"{typ} {fname}({typ} x) {{ return {expr}; }}\n")),
+    # Explicitly instantiate long rather than inferring int from main's literals.
+    call=lambda i, typ, t: (
+        f"    {typ}_sum += {function_name(typ, i)}<{typ}>({i})" if t
+        else plain_call(i, typ, t)),
     main_header=lambda types, t: 'int main(void) {\n',
     var_decl=lambda typ, t: f"    {typ} {typ}_sum = 0;\n",
     postfix=lambda types: f"    return {types[0]}_sum;\n}}\n",

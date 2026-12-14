@@ -8,7 +8,6 @@ import copy
 import os
 import shutil
 import tempfile
-import subprocess as sp
 from shutil import which
 
 from ..types import (
@@ -23,31 +22,10 @@ from ..compiler import benchmark_compiler_op, build_compiler_cmd, out_directory,
 RUSTC_NO_WARNINGS_FLAGS = ['-A', 'warnings']  # disable warnings for `rustc`
 RUSTC_FLAGS = []  # set to `RUSTC_NO_WARNINGS_FLAGS` to disable warnings
 
-# Requires: rustup component add rustc-codegen-cranelift-preview --toolchain nightly
-# Call: cargo +nightly rustc -- -Zcodegen-backend=cranelift
-RUSTC_NIGHTLY_FLAGS = ['-Z', 'threads=1', '-Zcodegen-backend=cranelift']  # See: https://blog.rust-lang.org/2023/11/09/parallel-rustc.html
-
-
-def set_rustup_channel(channel):
-    with sp.Popen(['rustup', 'default', channel],
-                  stdout=sp.PIPE,
-                  stderr=sp.PIPE) as proc:
-        proc.communicate()
-
-
-def rust_flags(channel):
-    flags = RUSTC_FLAGS
-    return flags
-
-
 def bm_Rust(results: Results, code_paths, args: argparse.Namespace, op, templated: bool):
     lang = 'Rust'
 
-    rustup_exe = which('rustup')
-    if rustup_exe:
-        rustup_channels = ['stable', 'nightly']
-    else:
-        rustup_channels = [None]
+    # Benchmark the selected compiler without changing global rustup state.
 
     try:
         exes = args.language_exes[lang]
@@ -56,31 +34,30 @@ def bm_Rust(results: Results, code_paths, args: argparse.Namespace, op, template
     if not exes:
         exes = default_exes(lang)
 
-    for channel in rustup_channels:
-        if rustup_exe is not None:
-            set_rustup_channel(channel)
-
-        for cexe in exes:
-            version = get_compiler_version(cexe)
-            if op == 'check':
-                check_args = ['--emit=metadata']
-                out_flag_and_exe = []
-            elif op == 'build':
-                out_flag_and_exe = ['-o', out_binary(lang)]
-            else:
-                continue
-            cexe_flags = ([] if op == 'build' else check_args) + rust_flags(channel)
-            benchmark_compiler_op(code_paths,
-                                  out_flag_and_exe=out_flag_and_exe,
-                                  cexe=cexe,
-                                  exec_cmd=True,
-                                  cexe_flags=cexe_flags,
-                                  args=args,
-                                  op=op,
-                                  compiler_version=version,
-                                  lang=lang,
-                                  templated=templated,
-                                  results=results)
+    for exe in exes:
+        cexe = resolve_compiler_path(args, lang, exe)
+        if not cexe:
+            continue
+        version = get_compiler_version(cexe)
+        if op == 'check':
+            cexe_flags = ['--emit=metadata'] + RUSTC_FLAGS
+            out_flag_and_exe = []
+        elif op == 'build':
+            cexe_flags = list(RUSTC_FLAGS)
+            out_flag_and_exe = ['-o', out_binary(lang)]
+        else:
+            continue
+        benchmark_compiler_op(code_paths,
+                              out_flag_and_exe=out_flag_and_exe,
+                              cexe=cexe,
+                              exec_cmd=True,
+                              cexe_flags=cexe_flags,
+                              args=args,
+                              op=op,
+                              compiler_version=version,
+                              lang=lang,
+                              templated=templated,
+                              results=results)
 
 
 register_language(LangSupport(
@@ -90,10 +67,11 @@ register_language(LangSupport(
     templated_variants=(False, True),
     func_emitter=make_func_emitter(
         define=lambda fname, typ, expr, t: (
-            f"fn {fname}<T: Copy + Add<Output = T>>(x: T) -> T {{ {expr} }}\n" if t
+            f"fn {fname}<T: Copy + Add<Output = T> + From<i32>>(x: T) -> T {{ {expr} }}\n" if t
             else f"fn {fname}(x: {typ}) -> {typ} {{ {expr} }}\n"),
-        leaf=lambda typ, t, c: ("x" if t else f"x + {c}"),
-        chain=lambda typ, t, prev, c: (f"x + {prev}(x)" if t else f"x + {prev}(x) + {c}"),
+        leaf=lambda typ, t, c: (f"x + T::from({c})" if t else f"x + {c}"),
+        chain=lambda typ, t, prev, c: (
+            f"x + {prev}(x) + T::from({c})" if t else f"x + {prev}(x) + {c}"),
     ),
     prefix=lambda program_name, t: 'use std::process::exit;\n' + ('use std::ops::Add;\n' if t else ''),
     main_header=lambda types, t: 'fn main() {\n',

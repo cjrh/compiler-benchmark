@@ -165,6 +165,49 @@ The output on Arch Linux (as of 2026-09) for the sample call
 - Helper modules `process_timer` (providing `ProcessTimer` for RSS sampling) and `cpu_topology` (providing `get_available_cpus` for topology detection) located next to the `benchmark` script.
 - At least one of the supported compilers in `PATH` (or in the directory given via `--path`). A subset of them can be installed via `./provision.sh`.
 
+### Local Plenty compiler
+
+With a release build of `plenty` on `PATH`, rerun the Plenty benchmark on
+one Linux CPU core with the following command. Omit `taskset -c 0` to use
+the harness's default parallel scheduling.
+
+```sh
+taskset -c 0 uv run --no-project --with psutil --with prettytable python ./cbench \
+  --languages Plenty --fc 100 --fd 100 --rc 3 --progress none
+```
+
+The Plenty adapter measures `--check`, `--emit-object`, and `--compile`.
+It passes `--no-cache` and uses Plenty's default optimized code generation.
+Generated additions use `unchecked:` blocks to trap on overflow. The benchmark
+values fit in `i64` for the workload above.
+
+The workload contains `--fc` independent call chains of `--fd` functions each.
+100 × 100 means 10,000 generated functions, and metrics are per function.
+
+For a generic comparison with Rust, Zig, Go, and both installed C++ compilers:
+
+```sh
+PATH="$(realpath ../plenty/target/release):$PATH" \
+  uv run --no-project --with psutil --with prettytable python ./cbench \
+  --languages Plenty,Rust:rustc,Zig:zig,Go:go,C++ \
+  --fc 100 --fd 100 --rc 3 --progress none
+```
+
+Each table cell lists ordinary functions above generic functions. Plenty
+instantiates each generic function once with `i64`.
+Go emits actual type-parameterized functions; Rust retains the random constant
+additions using `From<i32>`, and C++ explicitly instantiates `long` rather than
+inferring `int` from literals. Earlier Go and Rust generic results are therefore
+not directly comparable with these corrected workloads.
+
+Adapter tests (including native correctness checks with the local compiler):
+
+```sh
+PLENTY_TEST_COMPILER="$(command -v plenty)" \
+  uv run --no-project --with psutil --with prettytable \
+  python -m unittest discover -s tests
+```
+
 ## Supported Languages and Compilers
 
 The *Tier* column controls which result table a compiler ends up in
@@ -184,6 +227,7 @@ Output](#understanding-metrics-and-table-output)).
 | [Fortran](https://gcc.gnu.org/wiki/GFortran) | `gfortran` | check, compile, build | – | 2 |
 | [Forth]() | `gforth` | check, compile, build | – | 2 |
 | [Go](https://golang.org/) | `go`, `gccgo` | check, build | ✓ | 2 |
+| Plenty (local) | `plenty` | check, compile, build | ✓ | 2 |
 | [Goose](https://github.com/aardappel/goose) | `goose` | check, build | ✓ | 2 |
 | [Hare](https://harelang.org/) | `hare` | check, build | – | 2 |
 | [Hylo](https://www.hylo-lang.org/) | `hc` | check, build | ✓ | 2 |

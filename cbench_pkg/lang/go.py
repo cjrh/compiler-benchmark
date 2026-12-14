@@ -76,7 +76,12 @@ register_language(LangSupport(
     templated_variants=(False, True),
     versions=[VersionSpec(('go',), ['version'], _go_parse_version)],
     func_emitter=make_func_emitter(
-        define=lambda fname, typ, expr, t: f"func {fname}(x {typ}) {typ} {{ return {expr} }}\n"),
+        define=lambda fname, typ, expr, t: (
+            f"func {fname}[T ~int64](x T) T {{ return {expr} }}\n" if t
+            else f"func {fname}(x {typ}) {typ} {{ return {expr} }}\n")),
+    call=lambda i, typ, t: (
+        f"    {typ}_sum += {function_name(typ, i)}[{typ}]({i})" if t
+        else plain_call(i, typ, t)),
     prefix=lambda program_name, t: f"package {program_name};\n// import (\"os\")\n\n",
     main_header=lambda types, t: 'func main() {\n',
     var_decl=lambda typ, t: f"    var {typ}_sum {typ} = 0;\n",
